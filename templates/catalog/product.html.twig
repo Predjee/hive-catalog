@@ -1,0 +1,100 @@
+{#- A product's page. Override it as templates/bundles/YiggleHiveBundle/catalog/product.html.twig, or one of its
+    blocks; read `product` (a ProductView), `preview` (true in Sulu's preview beside the product form), `variant` (one of its shown variants, or null) and `chosen` (the values
+    chosen so far while no variant is). `images` are the resolved Sulu media of the product's picture, when Sulu's media
+    is installed. A choice redraws only the `hive-catalog-product` frame, so the page keeps its place. -#}
+{% extends '@YiggleHive/catalog/_page.html.twig' %}
+
+{% block catalog_element 'catalog_product' %}
+
+{% block catalog_live %}true{% endblock %}
+
+{% block title %}{{ (variant ?? product).seoTitle }}{% endblock %}
+
+{#- Shown where the page template has a `meta` block in its head, as the bundle's own page has. A variant's page names
+    its product's page as the canonical one. -#}
+{% block meta %}
+    {% set shown = variant ?? product %}
+    {% set head = hive_catalog_head('product', product.id) %}
+    {% set picture = (images|first) ? (images|first).url : null %}
+    {% include '@YiggleHive/catalog/_seo.html.twig' with {
+        seo_type: 'product',
+        seo_title: shown.seoTitle,
+        seo_description: shown.seoDescription,
+        seo_no_index: product.listing.search.noIndex,
+        seo_head: head,
+        seo_image: picture,
+        seo_json_ld: hive_product_json_ld(shown, head.url, picture, hive_product_offer(product, shown), hive_product_facts(product)),
+    } only %}
+{% endblock %}
+
+{% block catalog_content %}
+    {% set shown = variant ?? product %}
+    {#- Only the editor sees this: why visitors cannot find the product yet. -#}
+    {% block preview_notice %}
+        {% if preview ?? false and not product.isShown %}
+            {% set missing = product.missingLabels %}
+            <p class="{{ hive_class('catalog_notice') }}" role="status">
+                {%- if not product.identity.enabled -%}
+                    {{ 'yiggle_hive.catalog.not_shown_off'|trans({}, 'yiggle_hive') }}
+                {%- elseif missing is not empty -%}
+                    {{ 'yiggle_hive.catalog.not_shown_missing'|trans({ '{names}': missing|join(', ') }, 'yiggle_hive') }}
+                {%- else -%}
+                    {{ 'yiggle_hive.catalog.not_shown_no_variant'|trans({}, 'yiggle_hive') }}
+                {%- endif -%}
+            </p>
+        {% endif %}
+    {% endblock %}
+    {% block back %}
+        {% set back = hive_product_category(product.id) %}
+        {% if back %}
+            <nav class="{{ hive_class('catalog_back') }}" aria-label="{{ 'yiggle_hive.catalog.back'|trans({}, 'yiggle_hive') }}"><a href="{{ back.url }}">{{ back.name }}</a></nav>
+        {% endif %}
+    {% endblock %}
+    <turbo-frame id="hive-catalog-product" class="{{ hive_class('catalog_product_frame') }}" data-turbo-action="advance">
+    {% block catalog_product_gallery %}{% include '@YiggleHive/catalog/_gallery.html.twig' with { images: images, name: product.name } only %}{% endblock %}
+    <div class="{{ hive_class('catalog_info') }}">
+        {% block catalog_product_name %}<h1 class="{{ hive_class('catalog_name') }}">{{ product.name }}</h1>{% endblock %}
+        {#- Until a variant is chosen, the number is the model's, not one to order by. -#}
+        {% block catalog_product_number %}{% if shown.sku %}<p class="{{ hive_class('catalog_sku') }}">{{ (variant is null and product.shownVariants is not empty ? 'yiggle_hive.catalog.model_number' : 'yiggle_hive.catalog.article_number')|trans({}, 'yiggle_hive') }} {{ shown.sku }}</p>{% endif %}{% endblock %}
+        {#- A product whose variants are not made yet has nothing to order, so it is not sold out either, and neither is one without a price. -#}
+        {% block catalog_product_availability %}{% if shown.listing.showsAvailability and (hive_product_offer(product, shown) is not empty or not hive_sells_products()) and (product.identity.axes is empty or product.shownVariants is not empty) %}
+            {% if shown.available %}
+                <p class="{{ hive_class('catalog_available') }}">{{ 'yiggle_hive.catalog.available'|trans({}, 'yiggle_hive') }}</p>
+            {% else %}
+                <p class="{{ hive_class('catalog_sold_out') }}">{{ 'yiggle_hive.catalog.sold_out'|trans({}, 'yiggle_hive') }}</p>
+            {% endif %}
+        {% endif %}{% endblock %}
+        {% block choices %}
+            {% for axis in product.variantChoices(variant, chosen ?? []) %}
+                {% include '@YiggleHive/catalog/_choice.html.twig' with { axis: axis } only %}
+            {% endfor %}
+        {% endblock %}
+        {#- After the choices, so a visitor chooses, sees the price of that and orders. -#}
+        {% block selling %}{{ hive_product_selling(product, variant) }}{% endblock %}
+        {% block fits_check %}{% for fit in fits|default([])|filter(fit => not fit.fitsAll) %}{% include '@YiggleHive/catalog/_fit_check.html.twig' with { fit: fit, product: product } only %}{% endfor %}{% endblock %}
+        {% block description %}
+            {% set description = shown.description %}
+            {% if description %}
+                <div class="{{ hive_class('catalog_description') }}">
+                    {%- if description.type == 'rich_text' %}{{ description.value.raw|sanitize_html('yiggle_hive.admin_html') }}{% else %}<p>{{ description.value.text|nl2br }}</p>{% endif -%}
+                </div>
+            {% endif %}
+        {% endblock %}
+        {% block details %}
+            {% if shown.details is not empty %}
+                <dl class="{{ hive_class('catalog_details') }}">
+                    {% for detail in shown.details %}
+                        <dt>{{ detail.label }}</dt>
+                        <dd>{{ detail.value.text }}</dd>
+                    {% endfor %}
+                </dl>
+            {% endif %}
+        {% endblock %}
+    </div>
+    </turbo-frame>
+    {% block fits %}{% for fit in fits|default([]) %}{% include '@YiggleHive/catalog/_fits.html.twig' with { fit: fit } only %}{% endfor %}{% endblock %}
+    {% block fitting %}{% for code, one in fitting|default({}) %}{% include '@YiggleHive/catalog/_linked.html.twig' with { label: 'yiggle_hive.catalog.finder.fits_this'|trans({ '{name}': product.name }, 'yiggle_hive'), products: one.products, total: one.total, all: one.total > one.products|length ? hive_fit_url(code, product.id) : null } only %}{% endfor %}{% endblock %}
+    {% block leading_sections %}{{ hive_product_sections(product, true) }}{% endblock %}
+    {% block linked %}{% for label, products in linked|default({}) %}{% include '@YiggleHive/catalog/_linked.html.twig' with { label: label, products: products } only %}{% endfor %}{% endblock %}
+    {% block sections %}{{ hive_product_sections(product, false) }}{% endblock %}
+{% endblock %}
